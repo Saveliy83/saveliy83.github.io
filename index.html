@@ -6,9 +6,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
     <link rel="stylesheet" href="./style.css">
 
-    <!-- Yandex Games SDK -->
-    <script src="/sdk.js"></script>
-
     <style>
         canvas:focus {
             outline: none;
@@ -55,10 +52,10 @@
         const buildUrl = "Build";
         const loaderUrl = buildUrl + "/GrandTastyAdventureSixseven_RS1.loader.js";
         const config = {
-            dataUrl: buildUrl + "/GrandTastyAdventureSixseven_RS1.data.br",
-            frameworkUrl: buildUrl + "/GrandTastyAdventureSixseven_RS1.framework.js.br",
-            codeUrl: buildUrl + "/GrandTastyAdventureSixseven_RS1.wasm.br",
-        streamingAssetsUrl: "StreamingAssets",
+            dataUrl: buildUrl + "/GrandTastyAdventureSixseven_RS1.data.gz",
+            frameworkUrl: buildUrl + "/GrandTastyAdventureSixseven_RS1.framework.js.gz",
+            codeUrl: buildUrl + "/GrandTastyAdventureSixseven_RS1.wasm.gz",
+            streamingAssetsUrl: "StreamingAssets",
             companyName: "SaniumCore",
             productName: "GTA67New",
             productVersion: "1.00"
@@ -96,6 +93,7 @@
         loadingCover.style.display = "";
 
         let StartUnityInstance;
+        let unityInstanceStarting = false;
         let ygGameInstance = null;
         let ysdk = null;
         let initYSDK = false;
@@ -204,13 +202,18 @@
         const script = document.createElement("script");
         script.src = loaderUrl;
         script.onload = () => {
-            StartUnityInstance = function () {
-                createUnityInstance(canvas, config, (progress) => {
-                    spinner.style.display = "none";
-                    progressBarEmpty.style.display = "";
-                    const adjustedProgress = Math.max(progress, 0.05);
-                    progressBarFull.style.width = `${100 * adjustedProgress}%`;
-                }).then((unityInstance) => {
+            StartUnityInstance = async function () {
+                let objectUrls = [];
+
+                try {
+                    const unityConfig = await PrepareUnityConfig(config, objectUrls);
+                    const unityInstance = await createUnityInstance(canvas, unityConfig, (progress) => {
+                        spinner.style.display = "none";
+                        progressBarEmpty.style.display = "";
+                        const adjustedProgress = Math.max(progress, 0.05);
+                        progressBarFull.style.width = `${100 * adjustedProgress}%`;
+                    });
+
                     ygGameInstance = unityInstance;
                     SendInitSDKComplete();
 
@@ -218,9 +221,14 @@
                     loadingCover.style.display = "none";
                     FocusGame();
                     // Fill Background [Build Modify]
-                }).catch((message) => {
+                } catch (message) {
                     console.error(message);
-                });
+                    spinner.style.display = "none";
+                    progressBarEmpty.style.display = "none";
+                    loadingCover.insertAdjacentHTML('beforeend', '<p style="color:white;text-align:center">Unable to load the game. Please use an up-to-date browser.</p>');
+                } finally {
+                    objectUrls.forEach((url) => URL.revokeObjectURL(url));
+                }
             };
             
             InstallBlurFocusBlocker();
@@ -231,8 +239,43 @@
         };
 
         function StartUnityInstance_IfUnloaded() {
-            if (spinner.style.display !== "none")
+            if (!unityInstanceStarting && spinner.style.display !== "none") {
+                unityInstanceStarting = true;
                 StartUnityInstance();
+            }
+        }
+
+        async function PrepareUnityConfig(sourceConfig, objectUrls) {
+            if (typeof DecompressionStream !== "function")
+                throw new Error("This browser does not support gzip decompression.");
+
+            const [data, framework, code] = await Promise.all([
+                DecompressUnityAsset(sourceConfig.dataUrl, "application/octet-stream"),
+                DecompressUnityAsset(sourceConfig.frameworkUrl, "text/javascript"),
+                DecompressUnityAsset(sourceConfig.codeUrl, "application/wasm")
+            ]);
+
+            const preparedConfig = { ...sourceConfig };
+            preparedConfig.dataUrl = CreateObjectUrl(data, objectUrls);
+            preparedConfig.frameworkUrl = CreateObjectUrl(framework, objectUrls);
+            preparedConfig.codeUrl = CreateObjectUrl(code, objectUrls);
+            return preparedConfig;
+        }
+
+        async function DecompressUnityAsset(url, mimeType) {
+            const response = await fetch(url);
+            if (!response.ok)
+                throw new Error(`Unable to load ${url}: HTTP ${response.status}`);
+
+            const decompressedStream = response.body.pipeThrough(new DecompressionStream("gzip"));
+            const bytes = await new Response(decompressedStream).arrayBuffer();
+            return new Blob([bytes], { type: mimeType });
+        }
+
+        function CreateObjectUrl(blob, objectUrls) {
+            const url = URL.createObjectURL(blob);
+            objectUrls.push(url);
+            return url;
         }
 
         function IsLocalHost() {
