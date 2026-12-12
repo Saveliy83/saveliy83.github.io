@@ -183,11 +183,14 @@
                     progressBarFull.style.width = `${100 * adjustedProgress}%`;
                 }).then((unityInstance) => {
                     ygGameInstance = unityInstance;
-                    SendInitSDKComplete();
-
                     loadingCover.style.background = "";
                     loadingCover.style.display = "none";
                     FocusGame();
+                    try {
+                        SendInitSDKComplete();
+                    } catch (error) {
+                        console.error("Failed to notify Unity that the Yandex SDK initialized:", error);
+                    }
                     // Fill Background [Build Modify]
                 }).catch((message) => {
                     ShowUnityLoadError(message);
@@ -196,7 +199,7 @@
             
             InitYSDK();
             
-            if (IsLocalHost() || syncInit)
+            if (IsStandaloneMode() || syncInit)
                 StartUnityInstance_IfUnloaded();
         };
         script.onerror = () => ShowUnityLoadError(`Unable to load Unity loader: ${loaderUrl}`);
@@ -237,33 +240,14 @@
                 StartUnityInstance();
         }
 
-        function IsLocalHost() {
+        function IsStandaloneMode() {
             try {
-                if (window.top !== window)
-                    return false;
-
-                const host = window.location.hostname;
-                const isLocalAddress = window.location.protocol === "file:" ||
-                    host === "localhost" ||
-                    host === "127.0.0.1" ||
-                    host === "::1" ||
-                    host.endsWith(".local");
-
-                if (isLocalAddress && !IsYandexSDKAvailable()) {
-                    LogStyledMessage("Local Host Without Yandex SDK");
-                    return true;
-                }
-
-                return false;
+                return window.top === window;
             }
             catch (error) {
-                console.error("Error checking the local host:", error);
-                return false;
+                console.error("Error checking the Yandex Games iframe:", error);
+                return true;
             }
-        }
-
-        function IsYandexSDKAvailable() {
-            return typeof YaGames !== "undefined" && typeof YaGames.init === "function";
         }
 
         function SendInitSDKComplete() {
@@ -319,7 +303,10 @@
 
         async function InitYSDK() {
             try {
-                if (IsLocalHost()) return;
+                if (IsStandaloneMode()) {
+                    LogStyledMessage("Standalone mode: Yandex Games SDK disabled");
+                    return;
+                }
 
                 ysdk = await YaGames.init();
                 ysdk.on('game_api_pause', PauseCallback);
@@ -354,7 +341,7 @@ LogStyledMessage('Init Payments ysdk');
                 console.error('CRASH Initialization SDK: ', e);
             }
 
-            if (!IsLocalHost() && !syncInit)
+            if (!IsStandaloneMode() && !syncInit)
                 StartUnityInstance_IfUnloaded();
         }
 
